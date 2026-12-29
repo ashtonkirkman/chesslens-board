@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.github.com; img-src data: blob: https://avatars.githubusercontent.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>ChessLens Board</title>
+<style>
+:root{
+  --bg:#0a1322;--panel:#101c31;--panel2:#15243f;--line:#213355;--text:#e7eefb;--mute:#8da2c6;
+  --amber:#f5b041;--teal:#2dd4bf;--rose:#fb7185;--blue:#5b9dff;--slate:#64748b;
+  --r:12px;--font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#16294a 0%,var(--bg) 60%) fixed;color:var(--text);font:15px/1.45 var(--font)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{white-space:nowrap;cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:7px 12px;transition:.12s}
+button:hover{border-color:#35518a;background:#1a2d50}
+button.primary{background:var(--amber);border-color:var(--amber);color:#1a1203;font-weight:650}
+button.primary:hover{filter:brightness(1.08)}
+button.ghost{background:transparent;border-color:transparent;color:var(--mute)}
+button.ghost:hover{color:var(--text);background:var(--panel2)}
+button.on{border-color:var(--amber);color:var(--amber)}
+input,select,textarea{background:#0c172a;border:1px solid var(--line);border-radius:9px;padding:8px 10px;outline:none;width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--amber)}
+textarea{resize:vertical;min-height:90px;line-height:1.45}
+a{color:var(--blue)}
+::placeholder{color:#5d7299}
+
+/* top bar */
+header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(10,19,34,.85);backdrop-filter:blur(8px);z-index:5;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:750;font-size:18px;letter-spacing:.2px}
+.brand small{color:var(--amber);font-weight:600}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:3px}
+.tabs button{border:0;background:transparent;color:var(--mute);padding:6px 14px;border-radius:8px}
+.tabs button.on{background:var(--panel2);color:var(--text)}
+.tabs .n{font-size:12px;color:var(--mute);margin-left:5px}
+.grow{flex:1}
+.search{width:220px}
+.banner{background:#3a2a08;color:#ffd58a;border-bottom:1px solid #6b4d10;padding:7px 22px;font-size:13.5px}
+.banner a{color:#fff}
+
+/* avatars & chips */
+.av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:700;color:#08101e;flex:none;object-fit:cover;vertical-align:middle}
+.av.none{background:transparent;border:1.5px dashed var(--slate);color:var(--slate)}
+.av.sm{width:20px;height:20px;font-size:9px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.chip.bug{color:var(--rose);border-color:#5b2535}
+.chip.feature{color:var(--teal);border-color:#17504c}
+.chip.chore{color:var(--mute)}
+.chip.high{color:var(--amber);border-color:#6b4d10}
+.chip.idea{color:var(--amber);border-color:#6b4d10}
+
+/* board */
+.board{display:grid;grid-template-columns:repeat(5,minmax(250px,1fr));gap:14px;padding:18px 22px;overflow-x:auto;min-height:calc(100vh - 62px);align-items:start}
+.col{background:rgba(16,28,49,.7);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:200px;transition:.12s}
+.col.over{border-color:var(--amber);background:rgba(245,176,65,.06)}
+.col h3{margin:2px 4px 10px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--mute);display:flex;justify-content:space-between}
+.col h3 b{color:var(--text);font-weight:650}
+.card{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--slate);border-radius:10px;padding:10px 11px;margin-bottom:9px;cursor:pointer;transition:.12s}
+.card:hover{border-color:#35518a;transform:translateY(-1px);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.card.dragging{opacity:.4}
+.card.p-high{border-left-color:var(--amber)}
+.card.p-medium{border-left-color:var(--blue)}
+.card.done{opacity:.62}
+.card .t{font-weight:600;margin:3px 0 8px;overflow-wrap:anywhere}
+.card .num{color:var(--mute);font-size:12px}
+.card .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.card .meta{color:var(--mute);font-size:12px;display:flex;gap:9px;align-items:center}
+.card .pick{display:none;font-size:12px;padding:3px 9px}
+.card:hover .pick{display:inline-block}
+.bar{height:4px;border-radius:9px;background:#0c172a;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--teal)}
+.empty{color:#5d7299;font-size:13px;text-align:center;padding:18px 6px}
+
+/* ideas */
+.ideas{max-width:1300px;margin:0 auto;padding:22px}
+.capture{display:flex;gap:10px;margin-bottom:20px}
+.capture input{font-size:17px;padding:13px 16px;border-radius:12px}
+.igrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.idea{background:linear-gradient(160deg,#182a49,#111d33);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:9px;transition:.12s}
+.idea:hover{border-color:var(--amber);transform:translateY(-2px)}
+.idea.closed{opacity:.5}
+.idea .t{font-weight:650;font-size:16px;overflow-wrap:anywhere}
+.idea .d{color:var(--mute);font-size:13.5px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.idea .row{display:flex;align-items:center;gap:8px;margin-top:auto}
+.vote{padding:4px 10px;font-size:13px}
+.sub{color:var(--mute);font-size:13px;margin:26px 0 10px;display:flex;gap:10px;align-items:center}
+
+/* drawer */
+#scrim{position:fixed;inset:0;background:rgba(3,8,18,.55);z-index:9}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,100vw);background:var(--panel);border-left:1px solid var(--line);z-index:10;overflow-y:auto;box-shadow:-20px 0 50px rgba(0,0,0,.45);padding:18px 24px 60px}
+#drawer.drop{outline:2px dashed var(--amber);outline-offset:-8px}
+.dh{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px}
+.title{font-size:23px;font-weight:700;border:1px solid transparent;background:transparent;padding:6px 8px;margin:8px -8px 6px;width:calc(100% + 16px)}
+.title:hover{border-color:var(--line)}
+.fields{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 14px}
+.fields label{font-size:11.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.7px;display:grid;gap:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.sec{margin-top:22px}
+.sec>h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--mute);display:flex;align-items:center;gap:8px}
+.sec>h4 .grow{flex:1}
+.sec>h4 button{font-size:12px;padding:3px 9px;text-transform:none;letter-spacing:0}
+.md{background:#0c172a;border:1px solid var(--line);border-radius:10px;padding:10px 13px;min-height:44px;cursor:text;overflow-wrap:anywhere}
+.md:hover{border-color:#35518a}
+.md.ph{color:#5d7299}
+.md p{margin:.35em 0}.md ul{margin:.35em 0;padding-left:1.3em}.md h5{margin:.6em 0 .2em;font-size:15px}
+.md code,pre{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.md code{background:#182a49;padding:1px 5px;border-radius:5px}
+.md pre{background:#081120;padding:10px;border-radius:8px;overflow:auto}
+.md pre code{background:none;padding:0}
+.editrow{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
+.crit{display:flex;align-items:flex-start;gap:9px;padding:5px 2px}
+.crit input{width:17px;height:17px;margin-top:2px;accent-color:var(--teal);flex:none}
+.crit span{flex:1;overflow-wrap:anywhere}
+.crit.done span{color:var(--mute);text-decoration:line-through}
+.crit button{padding:0 7px;visibility:hidden}
+.crit:hover button{visibility:visible}
+.atts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.att{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0c172a;aspect-ratio:4/3;display:grid;place-items:center;cursor:pointer}
+.att img{width:100%;height:100%;object-fit:cover}
+.att .nm{position:absolute;left:0;right:0;bottom:0;background:rgba(5,10,20,.78);font-size:11px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att .x{position:absolute;top:4px;right:4px;padding:0 7px;display:none;background:rgba(5,10,20,.85)}
+.att:hover .x{display:block}
+.att .file{font-size:28px;color:var(--mute)}
+.dropzone{border:1.5px dashed var(--line);border-radius:10px;padding:12px;color:var(--mute);font-size:13.5px;text-align:center;margin-top:10px}
+.dropzone label{color:var(--blue);cursor:pointer;text-decoration:underline}
+.brief{background:#081120;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12.5px;color:#b9c8e4;margin:0}
+.cm{display:flex;gap:10px;margin-bottom:12px}
+.cm .b{flex:1;min-width:0}
+.cm .who{font-size:12.5px;color:var(--mute);margin-bottom:3px}
+.cm .who b{color:var(--text)}
+.cm .md{cursor:default}
+
+/* modal / toast / setup */
+#modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(3,8,18,.7);padding:20px}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;width:min(560px,100%);display:grid;gap:12px}
+#modal .box h2{margin:0;font-size:19px}
+#modal .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#modal img.big{max-width:94vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px #000}
+#toasts{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:30;display:grid;gap:8px}
+.toast{background:#1a2d50;border:1px solid #35518a;padding:9px 16px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:up .18s}
+.toast.err{border-color:var(--rose);color:#ffd0d8}
+@keyframes up{from{opacity:0;transform:translateY(8px)}}
+.setup{max-width:620px;margin:7vh auto;padding:28px;background:var(--panel);border:1px solid var(--line);border-radius:18px;display:grid;gap:14px}
+.setup h1{margin:0;font-size:28px}
+.setup p,.setup li{color:var(--mute);margin:0}
+.setup ol{margin:0;padding-left:1.2em;display:grid;gap:6px}
+.setup b{color:var(--text)}
+.setup label{display:grid;gap:5px;font-size:13px;color:var(--mute)}
+.center{display:grid;place-items:center;height:70vh;color:var(--mute)}
+[hidden]{display:none!important}
+@media(max-width:700px){.fields{grid-template-columns:1fr 1fr}.search{width:130px}}
+</style>
+</head>
+<body>
+<div id="app"><div class="center">Loading…</div></div>
+<div id="scrim" hidden data-a="close"></div>
+<aside id="drawer" hidden></aside>
+<div id="modal" hidden></div>
+<div id="toasts"></div>
+
+<script>
+'use strict';
+/* ChessLens Board: tickets + ideas stored as GitHub Issues. No server, no third-party scripts.
+   The token is kept in this browser's localStorage and only ever sent to api.github.com. */
+
+const BRANCH = 'board-attachments';
+const STATUSES = [['backlog','Backlog'],['todo','To do'],['in-progress','In progress'],['review','In review'],['done','Done']];
+const PRIOS = ['high','medium','low'], TYPES = ['feature','bug','chore'];
+const LABELS = [['ticket','5b9dff'],['idea','f5b041'],
+  ['status:backlog','64748b'],['status:todo','5b9dff'],['status:in-progress','f5b041'],['status:review','2dd4bf'],
+  ['priority:high','f5b041'],['priority:medium','5b9dff'],['priority:low','64748b'],
+  ['type:feature','2dd4bf'],['type:bug','fb7185'],['type:chore','64748b']];
+const params = new URLSearchParams(location.search);
+const DEMO = params.has('demo');
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const isImg = n => /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(n);
+const mime = n => ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',avif:'image/avif',pdf:'application/pdf',txt:'text/plain',md:'text/plain',json:'application/json'}[(n.split('.').pop() || '').toLowerCase()] || 'application/octet-stream');
+const ago = d => { const s = (Date.now() - new Date(d)) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s/60) + 'm ago'; if (s < 86400) return Math.floor(s/3600) + 'h ago'; if (s < 2592000) return Math.floor(s/86400) + 'd ago'; return new Date(d).toLocaleDateString(); };
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+
+/* ---------- issue body <-> fields ---------- */
+const SECTIONS = {'Acceptance criteria':'criteria','Notes for AI':'ai','Attachments':'atts'};
+function parseBody(body) {
+  const buf = {desc:[],criteria:[],ai:[],atts:[]}; let cur = 'desc';
+  for (const line of (body || '').replace(/\r/g, '').split('\n')) {
+    const m = line.match(/^##\s+(.+?)\s*$/);
+    if (m && SECTIONS[m[1]]) { cur = SECTIONS[m[1]]; continue; }
+    buf[cur].push(line);
+  }
+  const criteria = [], atts = [];
+  for (const l of buf.criteria) {
+    if (!l.trim()) continue;
+    const m = l.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/), m2 = l.match(/^\s*[-*]\s+(.*)$/);
+    criteria.push(m ? {done: m[1] !== ' ', text: m[2]} : {done: false, text: m2 ? m2[1] : l.trim()});
+  }
+  for (const l of buf.atts) { const m = l.match(/!?\[(.*?)\]\((\S+?)\)/); if (m) atts.push({name: m[1], url: m[2]}); }
+  return {desc: buf.desc.join('\n').trim(), ai: buf.ai.join('\n').trim(), criteria, atts};
+}
+function buildBody(it) {
+  let s = it.desc.trim();
+  if (it.criteria.length) s += '\n\n## Acceptance criteria\n' + it.criteria.map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`).join('\n');
+  if (it.ai.trim()) s += '\n\n## Notes for AI\n' + it.ai.trim();
+  if (it.atts.length) s += '\n\n## Attachments\n' + it.atts.map(a => `- ${isImg(a.name) ? '!' : ''}[${a.name}](${a.url})`).join('\n');
+  return s.trim();
+}
+const managed = l => l === 'ticket' || l === 'idea' || /^(status|priority|type):/.test(l);
+function norm(r) {
+  const labels = (r.labels || []).map(l => typeof l === 'string' ? l : l.name);
+  const find = p => { const l = labels.find(x => x.startsWith(p)); return l ? l.slice(p.length) : null; };
+  const closed = r.state === 'closed', st = find('status:');
+  return {number: r.number, title: r.title, kind: labels.includes('idea') ? 'idea' : 'ticket', closed,
+    status: closed ? 'done' : (STATUSES.some(s => s[0] === st && st !== 'done') ? st : 'backlog'),
+    priority: PRIOS.includes(find('priority:')) ? find('priority:') : 'medium',
+    type: TYPES.includes(find('type:')) ? find('type:') : 'feature',
+    assignee: r.assignees?.[0]?.login || null, author: r.user?.login || '', votes: r.reactions?.['+1'] || 0,
+    ncomments: r.comments || 0, created: r.created_at, updated: r.updated_at, url: r.html_url || '',
+    other: labels.filter(l => !managed(l)), ...parseBody(r.body)};
+}
+function payload(it) {
+  const labels = [...it.other, it.kind];
+  if (it.kind === 'ticket') { if (it.status !== 'done') labels.push('status:' + it.status); labels.push('priority:' + it.priority, 'type:' + it.type); }
+  const closed = it.kind === 'ticket' ? it.status === 'done' : it.closed;
+  return {title: it.title, body: buildBody(it), labels, assignees: it.assignee ? [it.assignee] : [], state: closed ? 'closed' : 'open'};
+}
+
+/* ---------- GitHub backend ---------- */
+function GitHub(cfg) {
+  const base = '/repos/' + cfg.repo; let me, branchOk = false; const blobs = {};
+  async function gh(path, {method = 'GET', body, accept, blob} = {}) {
+    const r = await fetch('https://api.github.com' + path, {method, cache: 'no-store',
+      headers: {Authorization: 'Bearer ' + cfg.token, Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? {'Content-Type': 'application/json'} : {})},
+      body: body ? JSON.stringify(body) : undefined});
+    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).message || m; } catch {} const e = new Error(m); e.status = r.status; throw e; }
+    return r.status === 204 ? null : blob ? r.blob() : r.json();
+  }
+  async function ensureBranch() {
+    if (branchOk) return;
+    try { await gh(`${base}/branches/${BRANCH}`); }
+    catch (e) {
+      if (e.status !== 404) throw e;
+      const tree = await gh(`${base}/git/trees`, {method: 'POST', body: {tree: [{path: 'README.md', mode: '100644', type: 'blob', content: 'Screenshots and files attached to tickets on the ChessLens Board. Not part of the app.\n'}]}});
+      const commit = await gh(`${base}/git/commits`, {method: 'POST', body: {message: 'Start board attachments branch', tree: tree.sha, parents: []}});
+      await gh(`${base}/git/refs`, {method: 'POST', body: {ref: 'refs/heads/' + BRANCH, sha: commit.sha}});
+    }
+    branchOk = true;
+  }
+  const attPath = url => { const m = url.match(/\/blob\/board-attachments\/([^?#]+)/); return m ? m[1] : null; };
+  return {
+    repo: cfg.repo,
+    async init() {
+      me = await gh('/user');
+      const repo = await gh(base);
+      if (repo.permissions && !repo.permissions.push) throw new Error('This token can read the repo but not write to it.');
+      const [people, labels] = await Promise.all([gh(base + '/assignees?per_page=100'), gh(base + '/labels?per_page=100')]);
+      const have = new Set(labels.map(l => l.name));
+      await Promise.all(LABELS.filter(l => !have.has(l[0])).map(l => gh(base + '/labels', {method: 'POST', body: {name: l[0], color: l[1]}}).catch(() => {})));
+      return {me, people};
+    },
+    async list() {
+      const out = [];
+      for (let p = 1; p < 20; p++) {
+        const page = await gh(`${base}/issues?state=all&per_page=100&page=${p}`);
+        out.push(...page.filter(i => !i.pull_request));
+        if (page.length < 100) break;
+      }
+      return out;
+    },
+    get: n => gh(`${base}/issues/${n}`),
+    create: p => gh(base + '/issues', {method: 'POST', body: {title: p.title, body: p.body, labels: p.labels, assignees: p.assignees}}),
+    update: (n, p) => gh(`${base}/issues/${n}`, {method: 'PATCH', body: p}),
+    comments: n => gh(`${base}/issues/${n}/comments?per_page=100`),
+    comment: (n, body) => gh(`${base}/issues/${n}/comments`, {method: 'POST', body: {body}}),
+    async vote(n) {
+      const rs = await gh(`${base}/issues/${n}/reactions?content=%2B1&per_page=100`);
+      const mine = rs.find(r => r.user?.id === me.id);
+      if (mine) await gh(`${base}/issues/${n}/reactions/${mine.id}`, {method: 'DELETE'});
+      else await gh(`${base}/issues/${n}/reactions`, {method: 'POST', body: {content: '+1'}});
+    },
+    async upload(name, b64) {
+      await ensureBranch();
+      const path = `attachments/${Date.now().toString(36)}-${name}`;
+      await gh(`${base}/contents/${path}`, {method: 'PUT', body: {message: 'Add attachment ' + name, content: b64, branch: BRANCH}});
+      return {name, url: `https://github.com/${cfg.repo}/blob/${BRANCH}/${path}?raw=true`};
+    },
+    async src(att) {
+      const path = attPath(att.url); if (!path) return null;
+      if (!blobs[path]) blobs[path] = gh(`${base}/contents/${path}?ref=${BRANCH}`, {accept: 'application/vnd.github.raw+json', blob: true})
+        .then(b => URL.createObjectURL(new Blob([b], {type: mime(att.name)})));
+      return blobs[path];
+    },
+    attPath
+  };
+}
+
+/* ---------- demo backend (same shapes as GitHub, kept in this browser) ---------- */
+function Demo() {
+  const KEY = 'clb.demo'; let db;
+  const now = () => new Date().toISOString();
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {} };
+  const L = (...n) => n.map(name => ({name}));
+  const mk = (title, labels, body, extra = {}) => ({number: ++db.seq, title, body, state: 'open', labels: L(...labels), assignees: [], user: {login: 'you'}, comments: 0, reactions: {'+1': 0}, created_at: now(), updated_at: now(), html_url: '', ...extra});
+  function seed() {
+    db = {seq: 0, issues: [], comments: {}, voted: {}};
+    db.issues.push(
+      mk('Opening explorer: win rate by first 5 moves', ['ticket','status:todo','priority:high','type:feature'], 'Show a tree of my most played openings with win/draw/loss for each branch.\n\n## Acceptance criteria\n- [ ] Tree goes at least 5 moves deep\n- [ ] Each node shows games played and W/D/L bar\n- [ ] Clicking a node filters the games list\n\n## Notes for AI\nReuse the existing W/D/L bar component and its blue/slate/amber colours.'),
+      mk('Puzzle rush timer drifts when the tab is in the background', ['ticket','status:in-progress','priority:high','type:bug'], 'Switch tabs for 30 seconds during a rush and the timer is behind when you come back.\n\n## Acceptance criteria\n- [x] Reproduce it\n- [ ] Timer uses wall-clock time, not tick counting', {assignees: [{login: 'you'}]}),
+      mk('Blunder heatmap on the game review board', ['ticket','status:backlog','priority:medium','type:feature'], 'Shade squares by how often I blunder a piece there.'),
+      mk('Streak resets at UTC midnight instead of local midnight', ['ticket','status:review','priority:medium','type:bug'], 'Played at 6pm, streak showed as broken the same evening.', {assignees: [{login: 'brother'}]}),
+      mk('Hide bullet games from every stat', ['ticket','priority:low','type:chore'], 'Only rapid and blitz count.', {state: 'closed', assignees: [{login: 'brother'}]}),
+      mk('Rival mode: compare my stats against a friend', ['idea'], 'Pick another username and see side by side openings, accuracy and time trouble.', {reactions: {'+1': 2}, user: {login: 'brother'}}),
+      mk('Endgame trainer built from endgames I actually lost', ['idea'], 'Pull positions where the engine says I was winning or equal with few pieces left, then make me play them out.', {reactions: {'+1': 1}}),
+      mk('Weekly recap page', ['idea'], 'Games played, rating change, best move of the week.'));
+    persist();
+  }
+  try { db = JSON.parse(localStorage.getItem(KEY)); } catch {}
+  if (!db) seed();
+  const find = n => db.issues.find(i => i.number === +n);
+  const copy = x => JSON.parse(JSON.stringify(x));
+  return {
+    repo: 'demo/chesslens',
+    async init() { return {me: {login: 'you', id: 1}, people: [{login: 'you'}, {login: 'brother'}]}; },
+    async list() { return copy(db.issues); },
+    async get(n) { return copy(find(n)); },
+    async create(p) { const i = mk(p.title, p.labels, p.body, {assignees: p.assignees.map(login => ({login}))}); db.issues.push(i); persist(); return copy(i); },
+    async update(n, p) { const i = find(n); Object.assign(i, {title: p.title, body: p.body, state: p.state, labels: L(...p.labels), assignees: p.assignees.map(login => ({login})), updated_at: now()}); persist(); return copy(i); },
+    async comments(n) { return copy(db.comments[n] || []); },
+    async comment(n, body) { const c = {id: Date.now(), body, user: {login: 'you'}, created_at: now()}; (db.comments[n] ||= []).push(c); find(n).comments++; persist(); return c; },
+    async vote(n) { const i = find(n); db.voted[n] = !db.voted[n]; i.reactions['+1'] += db.voted[n] ? 1 : -1; persist(); },
+    async upload(name, b64) { return {name, url: `data:${mime(name)};base64,${b64}`}; },
+    async src(att) { return att.url; },
+    attPath: () => null
+  };
+}
+
+/* ---------- state ---------- */
+const S = {view: 'board', items: [], me: null, people: [], q: '', mine: false, open: null, comments: {}, edit: null, archived: false, sig: '', busy: 0};
+let B = null;
+const cfgLoad = () => { try { return JSON.parse(localStorage.getItem('clb.cfg')); } catch { return null; } };
+const cur = () => S.items.find(i => i.number === S.open);
+const byNum = n => S.items.find(i => i.number === +n);
+function replace(it) { const k = S.items.findIndex(i => i.number === it.number); if (k >= 0) S.items[k] = it; else S.items.push(it); }
+
+function toast(msg, err) { const t = document.createElement('div'); t.className = 'toast' + (err ? ' err' : ''); t.textContent = msg; $('#toasts').append(t); setTimeout(() => t.remove(), err ? 6000 : 2600); }
+const fail = e => { console.error(e); toast(e.status === 401 ? 'GitHub rejected the token. Sign out and paste a new one.' : 'GitHub: ' + e.message, true); };
+
+/* ---------- tiny markdown ---------- */
+function md(src) {
+  const blocks = []; let s = esc(src).replace(/```[^\n]*\n([\s\S]*?)```/g, (_, c) => { blocks.push(c); return `\u0000${blocks.length - 1}\u0000`; });
+  const inline = t => t.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/!?\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  let html = '', list = false;
+  for (const line of s.split('\n')) {
+    const li = line.match(/^\s*[-*]\s+(?:\[( |x|X)\]\s+)?(.*)$/), h = line.match(/^#{1,6}\s+(.*)$/);
+    if (li) { if (!list) { html += '<ul>'; list = true; } html += `<li>${li[1] ? (li[1] === ' ' ? '☐ ' : '☑ ') : ''}${inline(li[2])}</li>`; continue; }
+    if (list) { html += '</ul>'; list = false; }
+    if (h) html += `<h5>${inline(h[1])}</h5>`; else if (line.trim()) html += `<p>${inline(line)}</p>`;
+  }
+  if (list) html += '</ul>';
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${blocks[i]}</code></pre>`);
+}
+
+/* ---------- rendering ---------- */
+function av(login, cls = '') {
+  if (!login) return `<span class="av none ${cls}" title="Nobody yet">?</span>`;
+  const p = S.people.find(x => x.login === login);
+  if (p?.avatar_url) return `<img class="av ${cls}" src="${esc(p.avatar_url)}${p.avatar_url.includes('?') ? '&' : '?'}s=64" alt="${esc(login)}" title="${esc(login)}">`;
+  let h = 0; for (const c of login) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `<span class="av ${cls}" style="background:hsl(${h} 70% 68%)" title="${esc(login)}">${esc(login.slice(0, 2).toUpperCase())}</span>`;
+}
+const logo = `<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><circle cx="13.5" cy="13.5" r="10" fill="#101c31" stroke="#f5b041" stroke-width="2.6"/><path d="M21 21l8 8" stroke="#f5b041" stroke-width="3.4" stroke-linecap="round"/><circle cx="13.5" cy="9.6" r="2.7" fill="#e7eefb"/><path d="M10.2 18.6c1.6-1.6 2.2-3.4 2.2-5.4h2.2c0 2 .6 3.8 2.2 5.4z" fill="#e7eefb"/><rect x="9.2" y="18.6" width="8.6" height="1.9" rx=".9" fill="#e7eefb"/></svg>`;
+
+function matches(it) {
+  if (S.mine && it.assignee !== S.me.login && !(it.kind === 'idea' && it.author === S.me.login)) return false;
+  const q = S.q.trim().toLowerCase(); if (!q) return true;
+  return ('#' + it.number + ' ' + it.title + ' ' + it.desc).toLowerCase().includes(q);
+}
+function card(it) {
+  const done = it.criteria.filter(c => c.done).length, tot = it.criteria.length;
+  return `<div class="card p-${it.priority} ${it.status === 'done' ? 'done' : ''}" draggable="true" data-a="open" data-n="${it.number}">
+    <div class="row"><span class="num">#${it.number}</span><span class="chip ${it.type}">${it.type}</span>${it.priority === 'high' ? '<span class="chip high">high</span>' : ''}<span class="grow"></span>${av(it.assignee)}</div>
+    <div class="t">${esc(it.title)}</div>
+    <div class="row meta">${tot ? `<span>☑ ${done}/${tot}</span>` : ''}${it.atts.length ? `<span>📎 ${it.atts.length}</span>` : ''}${it.ncomments ? `<span>💬 ${it.ncomments}</span>` : ''}<span class="grow"></span>
+      ${!it.assignee && it.status !== 'done' ? `<button class="pick" data-a="pickup" data-n="${it.number}">Pick up</button>` : `<span>${ago(it.updated)}</span>`}</div>
+    ${tot ? `<div class="bar"><i style="width:${Math.round(done / tot * 100)}%"></i></div>` : ''}
+  </div>`;
+}
+function boardView() {
+  const tickets = S.items.filter(i => i.kind === 'ticket' && matches(i));
+  const pr = i => PRIOS.indexOf(i.priority);
+  return `<main class="board">${STATUSES.map(([key, name]) => {
+    let list = tickets.filter(i => i.status === key);
+    list = key === 'done' ? list.sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 30) : list.sort((a, b) => pr(a) - pr(b) || b.updated.localeCompare(a.updated));
+    return `<section class="col" data-col="${key}"><h3><b>${name}</b><span>${list.length}</span></h3>${list.map(card).join('') || `<div class="empty">${key === 'backlog' ? 'Nothing waiting' : 'Drop a ticket here'}</div>`}</section>`;
+  }).join('')}</main>`;
+}
+function ideaCard(it) {
+  return `<div class="idea ${it.closed ? 'closed' : ''}" data-a="open" data-n="${it.number}">
+    <div class="t">${esc(it.title)}</div>${it.desc ? `<div class="d">${esc(it.desc)}</div>` : ''}
+    <div class="row">${av(it.author, 'sm')}<span class="chip">${ago(it.created)}</span>${it.ncomments ? `<span class="chip">💬 ${it.ncomments}</span>` : ''}<span class="grow"></span>
+      <button class="vote" data-a="vote" data-n="${it.number}" title="Vote">👍 ${it.votes}</button>
+      ${it.closed ? '' : `<button class="vote" data-a="promote" data-n="${it.number}" title="Turn into a ticket">→ Ticket</button>`}</div>
+  </div>`;
+}
+function ideasView() {
+  const all = S.items.filter(i => i.kind === 'idea' && matches(i));
+  const open = all.filter(i => !i.closed).sort((a, b) => b.votes - a.votes || b.created.localeCompare(a.created));
+  const closed = all.filter(i => i.closed);
+  return `<main class="ideas">
+    <div class="capture"><input id="capture" data-keep="capture" placeholder="Got an idea? Type it and press Enter" autocomplete="off"><button class="primary" data-a="capture">Add idea</button></div>
+    <div class="igrid">${open.map(ideaCard).join('') || '<div class="empty">No ideas yet. First one is the hardest.</div>'}</div>
+    ${closed.length ? `<div class="sub"><button class="ghost" data-a="archived">${S.archived ? 'Hide' : 'Show'} archived (${closed.length})</button></div>${S.archived ? `<div class="igrid">${closed.map(ideaCard).join('')}</div>` : ''}` : ''}
+  </main>`;
+}
+function renderApp() {
+  const nT = S.items.filter(i => i.kind === 'ticket' && i.status !== 'done').length, nI = S.items.filter(i => i.kind === 'idea' && !i.closed).length;
+  const keep = keepRead($('#app'));
+  $('#app').innerHTML = `
+    ${DEMO ? `<div class="banner">Demo mode. Everything here stays in this browser. <a href="${location.pathname}">Connect GitHub</a> to share a real board.</div>` : ''}
+    <header class="top">
+      <div class="brand">${logo}<span>ChessLens <small>Board</small></span></div>
+      <div class="tabs"><button data-a="view" data-v="board" class="${S.view === 'board' ? 'on' : ''}">Tickets<span class="n">${nT}</span></button><button data-a="view" data-v="ideas" class="${S.view === 'ideas' ? 'on' : ''}">Ideas<span class="n">${nI}</span></button></div>
+      <span class="grow"></span>
+      <input class="search" id="q" data-keep="q" placeholder="Search" value="${esc(S.q)}">
+      <button data-a="mine" class="${S.mine ? 'on' : ''}">Mine</button>
+      <button class="primary" data-a="new">+ New ticket</button>
+      <button class="ghost" data-a="refresh" title="Refresh">⟳</button>
+      <button class="ghost" data-a="signout" title="Sign out ${esc(S.me.login)}">${av(S.me.login)}</button>
+    </header>
+    ${S.view === 'board' ? boardView() : ideasView()}`;
+  keepWrite($('#app'), keep);
+}
+function keepRead(root) {
+  const out = {vals: {}, focus: null, scroll: root.scrollTop};
+  root.querySelectorAll('[data-keep]').forEach(el => { out.vals[el.dataset.keep] = el.value; if (el === document.activeElement) out.focus = [el.dataset.keep, el.selectionStart, el.selectionEnd]; });
+  return out;
+}
+function keepWrite(root, k) {
+  root.querySelectorAll('[data-keep]').forEach(el => { if (el.dataset.keep in k.vals) el.value = k.vals[el.dataset.keep]; });
+  if (k.focus) { const el = root.querySelector(`[data-keep="${k.focus[0]}"]`); if (el) { el.focus(); try { el.setSelectionRange(k.focus[1], k.focus[2]); } catch {} } }
+  root.scrollTop = k.scroll;
+}
+
+function brief(it) {
+  const cs = S.comments[it.number] || [], L = [];
+  L.push(`# ChessLens ticket #${it.number}: ${it.title}`, '',
+    `You are picking up a ticket for ChessLens (GitHub repo ${B.repo}). Work it from start to finish.`, '',
+    `Type: ${it.type} | Priority: ${it.priority}${it.assignee ? ' | Owner: @' + it.assignee : ''}`, '',
+    '## What to do', it.desc || '(No description yet. Ask before guessing.)');
+  if (it.criteria.length) L.push('', '## Acceptance criteria (every one must hold when you are done)', ...it.criteria.map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`));
+  if (it.ai) L.push('', '## Notes for you', it.ai);
+  if (cs.length) L.push('', '## Discussion on the ticket', ...cs.map(c => `- @${c.user?.login}: ${c.body.replace(/\s*\n\s*/g, ' ')}`));
+  if (it.atts.length) {
+    L.push('', '## Attachments', `Screenshots and files for this ticket are on the \`${BRANCH}\` branch of the repo. Look at them before you start:`, '', '    git fetch origin ' + BRANCH);
+    for (const a of it.atts) { const p = B.attPath(a.url); L.push(p ? `    git show origin/${BRANCH}:${p} > ${a.name}` : `    (${a.name} is only available in the board)`); }
+    L.push('', 'Do not commit those files to the working branch.');
+  }
+  L.push('', '## How to work',
+    `1. Start from an up-to-date main and create the branch \`ticket/${it.number}-${slug(it.title)}\`.`,
+    '2. Read the code you are about to change first, and keep the change scoped to this ticket.',
+    '3. Check your work against each acceptance criterion by running the app or its tests.',
+    `4. Commit, push, and open a pull request whose description includes "Closes #${it.number}".`,
+    '5. If the ticket is ambiguous or you get blocked, stop and ask instead of guessing.');
+  return L.join('\n');
+}
+function editable(it, field, label, ph) {
+  if (S.edit === field) return `<textarea data-keep="edit-${field}" id="edit" rows="7">${esc(it[field])}</textarea><div class="editrow"><button data-a="edit-cancel">Cancel</button><button class="primary" data-a="edit-save" data-f="${field}">Save</button></div>`;
+  return `<div class="md ${it[field] ? '' : 'ph'}" data-a="edit" data-f="${field}" title="Click to edit">${it[field] ? md(it[field]) : ph}</div>`;
+}
+function renderDrawer() {
+  const it = cur(), d = $('#drawer');
+  $('#scrim').hidden = d.hidden = !it;
+  if (!it) { d.innerHTML = ''; return; }
+  const keep = keepRead(d), T = it.kind === 'ticket', cs = S.comments[it.number];
+  const sel = (f, opts, v) => `<select data-f="${f}">${opts.map(o => { const [val, name] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(name)}</option>`; }).join('')}</select>`;
+  d.innerHTML = `
+    <div class="dh"><span class="chip ${T ? '' : 'idea'}">${T ? 'Ticket' : 'Idea'}</span><span>#${it.number}</span><span>by ${esc(it.author)} · ${ago(it.created)}</span><span class="grow"></span>
+      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}<button class="ghost" data-a="close" title="Close (Esc)">✕</button></div>
+    <input class="title" data-f="title" value="${esc(it.title)}">
+    ${T ? `<div class="fields">
+        <label>Status${sel('status', STATUSES, it.status)}</label>
+        <label>Priority${sel('priority', PRIOS, it.priority)}</label>
+        <label>Type${sel('type', TYPES, it.type)}</label>
+        <label>Owner${sel('assignee', [['', 'Nobody'], ...S.people.map(p => p.login)], it.assignee || '')}</label></div>
+      <div class="acts">${it.assignee !== S.me.login && it.status !== 'done' ? '<button data-a="pickup" data-n="' + it.number + '">✋ Pick up</button>' : ''}<button class="primary" data-a="copy-brief">Copy AI brief</button></div>`
+    : `<div class="acts"><button data-a="vote" data-n="${it.number}">👍 ${it.votes}</button>
+        ${it.closed ? `<button data-a="reopen">Bring back</button>` : `<button class="primary" data-a="promote" data-n="${it.number}">Turn into a ticket</button><button data-a="archive">Archive</button>`}</div>`}
+    <div class="sec"><h4>${T ? 'Description' : 'The idea'}</h4>${editable(it, 'desc', '', T ? 'What needs to happen, and why? Click to write.' : 'Flesh it out. Click to write.')}</div>
+    ${T ? `<div class="sec"><h4>Acceptance criteria</h4>
+        ${it.criteria.map((c, i) => `<div class="crit ${c.done ? 'done' : ''}"><input type="checkbox" data-crit="${i}" ${c.done ? 'checked' : ''}><span>${esc(c.text)}</span><button class="ghost" data-a="crit-del" data-i="${i}">✕</button></div>`).join('')}
+        <input data-keep="crit" id="crit" placeholder="Add a check that proves it is done, then Enter" style="margin-top:6px"></div>
+      <div class="sec"><h4>Notes for AI</h4>${editable(it, 'ai', '', 'Hints for the AI: files to look at, things to avoid, how to test. Click to write.')}</div>` : ''}
+    <div class="sec"><h4>Attachments</h4>
+      ${it.atts.length ? `<div class="atts">${it.atts.map((a, i) => `<div class="att" data-a="att" data-i="${i}">${isImg(a.name) ? `<img data-att="${i}" alt="">` : '<span class="file">📄</span>'}<span class="nm">${esc(a.name)}</span><button class="x" data-a="att-del" data-i="${i}">✕</button></div>`).join('')}</div>` : ''}
+      <div class="dropzone">${S.busy ? 'Uploading…' : 'Paste a screenshot (Ctrl+V), drop files here, or <label>browse<input type="file" id="file" multiple hidden></label>'}</div></div>
+    ${T ? `<div class="sec"><h4>AI brief<span class="grow"></span><button data-a="copy-brief">Copy</button></h4><pre class="brief">${esc(brief(it))}</pre></div>` : ''}
+    <div class="sec"><h4>Discussion</h4>
+      ${cs ? cs.map(c => `<div class="cm">${av(c.user?.login)}<div class="b"><div class="who"><b>${esc(c.user?.login)}</b> · ${ago(c.created_at)}</div><div class="md">${md(c.body)}</div></div></div>`).join('') : '<div class="empty">Loading…</div>'}
+      <div class="cm">${av(S.me.login)}<div class="b"><textarea data-keep="comment" id="comment" placeholder="Add a comment. Ctrl+Enter to send." style="min-height:60px"></textarea><div class="editrow"><button data-a="comment">Comment</button></div></div></div></div>`;
+  keepWrite(d, keep);
+  d.querySelectorAll('img[data-att]').forEach(async img => { try { const u = await B.src(it.atts[+img.dataset.att]); if (u) img.src = u; } catch {} });
+}
+function render() { renderApp(); renderDrawer(); }
+
+/* ---------- actions ---------- */
+async function save(it) {
+  it.updated = new Date().toISOString(); render();
+  try { replace(norm(await B.update(it.number, payload(it)))); render(); } catch (e) { fail(e); refresh(); }
+}
+async function createItem(it) {
+  const full = {other: [], desc: '', criteria: [], ai: '', atts: [], status: 'todo', priority: 'medium', type: 'feature', assignee: null, closed: false, ...it};
+  const made = norm(await B.create(payload(full))); replace(made); return made;
+}
+async function loadComments(n) { try { S.comments[n] = await B.comments(n); if (S.open === n) renderDrawer(); } catch (e) { fail(e); } }
+function openItem(n) { S.open = +n; S.edit = null; $('#drawer').scrollTop = 0; renderDrawer(); loadComments(+n); }
+function closeDrawer() { S.open = null; S.edit = null; renderDrawer(); }
+const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+async function refresh(quiet) {
+  try {
+    const raws = await B.list();
+    const sig = JSON.stringify(raws.map(r => [r.number, r.updated_at, r.reactions?.['+1'], r.comments]));
+    if (sig === S.sig) return;
+    S.sig = sig; S.items = raws.map(norm);
+    const it = cur(); if (it && (S.comments[it.number]?.length ?? -1) !== it.ncomments) loadComments(it.number);
+    if (!quiet || !typing()) render();
+  } catch (e) { if (!quiet) fail(e); }
+}
+function pickup(it) {
+  it.assignee = S.me.login; if (it.status === 'backlog' || it.status === 'todo') it.status = 'in-progress';
+  save(it); toast(`#${it.number} is yours. Copy the AI brief to get going.`);
+}
+function move(it, status) {
+  if (it.status === status) return;
+  it.status = status; it.closed = status === 'done';
+  if (status === 'in-progress' && !it.assignee) it.assignee = S.me.login;
+  save(it);
+}
+async function attach(files) {
+  const it = cur(); if (!it || !files.length) return;
+  S.busy++; renderDrawer();
+  try {
+    for (const f of files) {
+      const ext = (f.type.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
+      let name = (f.name && f.name !== 'image.png' ? f.name : `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`).replace(/[^a-zA-Z0-9._-]+/g, '-');
+      const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+      const att = await B.upload(name, b64);
+      const now = byNum(it.number); now.atts.push(att); await B.update(now.number, payload(now)).then(r => replace(norm(r)));
+    }
+    toast(files.length > 1 ? 'Files attached' : 'Attached');
+  } catch (e) { fail(e); }
+  S.busy--; renderDrawer(); renderApp();
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+}
+function newTicket() {
+  const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<div class="box"><h2>New ticket</h2>
+    <input id="nt-title" placeholder="Short title" autocomplete="off">
+    <textarea id="nt-desc" placeholder="What needs to happen, and why? (You can add checks, screenshots and AI notes after.)"></textarea>
+    <div class="two"><select id="nt-type">${TYPES.map(t => `<option>${t}</option>`).join('')}</select><select id="nt-prio">${PRIOS.map(p => `<option ${p === 'medium' ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+    <div class="editrow"><button data-a="modal-close">Cancel</button><button class="primary" data-a="nt-create">Create</button></div></div>`;
+  $('#nt-title').focus();
+}
+const closeModal = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; };
+
+const A = {
+  view: el => { S.view = el.dataset.v; renderApp(); },
+  mine: () => { S.mine = !S.mine; renderApp(); },
+  archived: () => { S.archived = !S.archived; renderApp(); },
+  refresh: () => { S.sig = ''; refresh().then(() => toast('Up to date')); },
+  signout: () => { if (DEMO) { location.href = location.pathname; return; } if (confirm(`Sign out ${S.me.login}? This only forgets the token in this browser.`)) { localStorage.removeItem('clb.cfg'); location.reload(); } },
+  open: el => openItem(el.dataset.n),
+  close: closeDrawer,
+  new: newTicket,
+  'modal-close': closeModal,
+  'nt-create': async () => {
+    const title = $('#nt-title').value.trim(); if (!title) return $('#nt-title').focus();
+    try { const it = await createItem({kind: 'ticket', title, desc: $('#nt-desc').value, type: $('#nt-type').value, priority: $('#nt-prio').value}); closeModal(); S.view = 'board'; renderApp(); openItem(it.number); } catch (e) { fail(e); }
+  },
+  capture: async () => {
+    const el = $('#capture'), title = el.value.trim(); if (!title) return el.focus();
+    el.value = '';
+    try { await createItem({kind: 'idea', title}); renderApp(); $('#capture')?.focus(); } catch (e) { el.value = title; fail(e); }
+  },
+  pickup: el => pickup(byNum(el.dataset.n)),
+  vote: async el => { const n = +el.dataset.n; try { await B.vote(n); replace(norm(await B.get(n))); render(); } catch (e) { fail(e); } },
+  promote: el => { const it = byNum(el.dataset.n); it.kind = 'ticket'; it.status = 'todo'; it.closed = false; save(it); S.view = 'board'; openItem(it.number); renderApp(); toast('Now a ticket. Add checks so an AI knows when it is done.'); },
+  archive: () => { const it = cur(); it.closed = true; closeDrawer(); save(it); },
+  reopen: () => { const it = cur(); it.closed = false; save(it); },
+  edit: el => { S.edit = el.dataset.f; renderDrawer(); const t = $('#edit'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); },
+  'edit-cancel': () => { S.edit = null; renderDrawer(); },
+  'edit-save': el => { const it = cur(); it[el.dataset.f] = $('#edit').value.trim(); S.edit = null; save(it); },
+  'crit-del': el => { const it = cur(); it.criteria.splice(+el.dataset.i, 1); save(it); },
+  'att-del': el => { const it = cur(); if (confirm('Remove this attachment from the ticket?')) { it.atts.splice(+el.dataset.i, 1); save(it); } },
+  att: async el => {
+    const a = cur().atts[+el.dataset.i]; let u; try { u = await B.src(a); } catch (e) { return fail(e); } if (!u) return;
+    if (isImg(a.name)) { const m = $('#modal'); m.hidden = false; m.innerHTML = `<img class="big" data-a="modal-close" src="${esc(u)}" alt="">`; }
+    else { const l = document.createElement('a'); l.href = u; l.download = a.name; l.click(); }
+  },
+  'copy-brief': async () => { await copy(brief(cur())); toast('AI brief copied. Paste it to your AI.'); },
+  comment: async () => {
+    const el = $('#comment'), body = el.value.trim(), it = cur(); if (!body) return el.focus();
+    el.value = '';
+    try { const c = await B.comment(it.number, body); (S.comments[it.number] ||= []).push(c); it.ncomments++; render(); } catch (e) { el.value = body; fail(e); }
+  }
+};
+
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal') return closeModal();
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const inner = e.target.closest('button,a,input,select,textarea,label');
+  if (inner && inner !== el && el.contains(inner)) return; // a control inside a clickable card handles itself
+  A[el.dataset.a]?.(el, e);
+});
+document.addEventListener('change', e => {
+  const t = e.target, it = cur();
+  if (t.id === 'file') { attach([...t.files]); return; }
+  if (!it || !t.closest('#drawer')) return;
+  if (t.dataset.crit !== undefined) { it.criteria[+t.dataset.crit].done = t.checked; return save(it); }
+  const f = t.dataset.f; if (!f) return;
+  if (f === 'title') { const v = t.value.trim(); if (!v) { t.value = it.title; return; } it.title = v; return save(it); }
+  if (f === 'status') return move(it, t.value);
+  it[f] = t.value || null; save(it);
+});
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; renderApp(); } });
+document.addEventListener('keydown', e => {
+  const t = e.target;
+  if (e.key === 'Escape') { if (!$('#modal').hidden) closeModal(); else if (S.edit) A['edit-cancel'](); else if (S.open) closeDrawer(); return; }
+  if (e.key !== 'Enter') return;
+  if (t.id === 'capture') A.capture();
+  else if (t.id === 'nt-title') A['nt-create']();
+  else if (t.id === 'crit') { const v = t.value.trim(), it = cur(); if (v && it) { t.value = ''; it.criteria.push({done: false, text: v}); save(it); } }
+  else if (t.dataset.f === 'title') t.blur();
+  else if ((e.ctrlKey || e.metaKey) && t.id === 'comment') A.comment();
+  else if ((e.ctrlKey || e.metaKey) && t.id === 'edit') $('[data-a="edit-save"]').click();
+});
+document.addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length && S.open) { e.preventDefault(); attach(files); }
+});
+// drag tickets between columns, drop files on the drawer
+let dragN = null;
+document.addEventListener('dragstart', e => { const c = e.target.closest?.('.card'); if (!c) return; dragN = +c.dataset.n; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '#' + dragN); c.classList.add('dragging'); });
+document.addEventListener('dragend', () => { dragN = null; document.querySelectorAll('.dragging,.over,.drop').forEach(x => x.classList.remove('dragging', 'over', 'drop')); });
+document.addEventListener('dragover', e => {
+  const col = e.target.closest?.('.col'), dr = e.target.closest?.('#drawer');
+  if (dragN && col) { e.preventDefault(); document.querySelectorAll('.col.over').forEach(x => x !== col && x.classList.remove('over')); col.classList.add('over'); }
+  else if (dr && e.dataTransfer.types.includes('Files')) { e.preventDefault(); dr.classList.add('drop'); }
+});
+document.addEventListener('drop', e => {
+  const col = e.target.closest?.('.col'), dr = e.target.closest?.('#drawer');
+  if (dragN && col) { e.preventDefault(); const it = byNum(dragN); dragN = null; col.classList.remove('over'); move(it, col.dataset.col); }
+  else if (dr && e.dataTransfer.files.length) { e.preventDefault(); dr.classList.remove('drop'); attach([...e.dataTransfer.files]); }
+});
+
+/* ---------- setup & boot ---------- */
+function setup(err) {
+  const saved = cfgLoad() || {}, repo = params.get('repo') || saved.repo || '';
+  $('#app').innerHTML = `<div class="setup">
+    <div class="brand">${logo}<span>ChessLens <small>Board</small></span></div>
+    <h1>Tickets and ideas, for two.</h1>
+    <p>The board lives in your GitHub repo as ordinary issues, so there is no server and nothing to host. Each of you connects once with a personal token.</p>
+    <ol>
+      <li><b>You own the repo:</b> create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a> limited to that one repo with <b>Issues</b> and <b>Contents</b> set to read and write.</li>
+      <li><b>You are a collaborator:</b> create a <a href="https://github.com/settings/tokens/new?scopes=repo&description=ChessLens%20Board" target="_blank" rel="noopener">classic token</a> with the <b>repo</b> scope (fine-grained tokens cannot reach someone else's personal repo).</li>
+    </ol>
+    <label>Repository<input id="s-repo" placeholder="owner/repo" value="${esc(repo)}" autocomplete="off" spellcheck="false"></label>
+    <label>Token<input id="s-token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off"></label>
+    ${err ? `<p style="color:var(--rose)">${esc(err)}</p>` : ''}
+    <div class="editrow" style="justify-content:space-between"><a href="?demo">Just look around (demo)</a><button class="primary" id="s-go">Connect</button></div>
+    <p style="font-size:12.5px">The token stays in this browser and is only sent to api.github.com. This page loads no outside scripts.</p>
+  </div>`;
+  const go = () => {
+    const repo = $('#s-repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), token = $('#s-token').value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) return setup('Enter the repo as owner/name and paste a token.');
+    localStorage.setItem('clb.cfg', JSON.stringify({repo, token})); boot();
+  };
+  $('#s-go').onclick = go;
+  $('#s-token').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+async function boot() {
+  const cfg = cfgLoad();
+  if (!DEMO && !cfg?.token) return setup();
+  $('#app').innerHTML = '<div class="center">Opening the board…</div>';
+  B = DEMO ? Demo() : GitHub(cfg);
+  try { const r = await B.init(); S.me = r.me; S.people = r.people.some(p => p.login === r.me.login) ? r.people : [r.me, ...r.people]; }
+  catch (e) { console.error(e); return setup(e.status === 401 ? 'GitHub rejected that token.' : e.status === 404 ? 'Repo not found, or the token cannot see it.' : e.message); }
+  await refresh(); render();
+  setInterval(() => { if (!document.hidden) refresh(true); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true); });
+}
+boot();
+</script>
+</body>
+</html>
