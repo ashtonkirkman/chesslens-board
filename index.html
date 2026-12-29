@@ -22,6 +22,7 @@ button.primary{background:var(--amber);border-color:var(--amber);color:#1a1203;f
 button.primary:hover{filter:brightness(1.08)}
 button.ghost{background:transparent;border-color:transparent;color:var(--mute)}
 button.ghost:hover{color:var(--text);background:var(--panel2)}
+button.del:hover{color:var(--rose)}
 button.on{border-color:var(--amber);color:var(--amber)}
 input,select,textarea{background:#0c172a;border:1px solid var(--line);border-radius:9px;padding:8px 10px;outline:none;width:100%}
 input:focus,select:focus,textarea:focus{border-color:var(--amber)}
@@ -214,7 +215,7 @@ function norm(r) {
   const labels = (r.labels || []).map(l => typeof l === 'string' ? l : l.name);
   const find = p => { const l = labels.find(x => x.startsWith(p)); return l ? l.slice(p.length) : null; };
   const closed = r.state === 'closed', st = find('status:');
-  return {number: r.number, title: r.title, kind: labels.includes('idea') ? 'idea' : 'ticket', closed,
+  return {number: r.number, id: r.node_id, title: r.title, kind: labels.includes('idea') ? 'idea' : 'ticket', closed,
     status: closed ? 'done' : (STATUSES.some(s => s[0] === st && st !== 'done') ? st : 'backlog'),
     priority: PRIOS.includes(find('priority:')) ? find('priority:') : 'medium',
     type: TYPES.includes(find('type:')) ? find('type:') : 'feature',
@@ -266,7 +267,7 @@ function GitHub(cfg) {
       const out = [];
       for (let p = 1; p < 20; p++) {
         const page = await gh(`${base}/issues?state=all&per_page=100&page=${p}`);
-        out.push(...page.filter(i => !i.pull_request));
+        out.push(...page.filter(i => !i.pull_request && !i.labels.some(l => l.name === 'deleted')));
         if (page.length < 100) break;
       }
       return out;
@@ -274,6 +275,19 @@ function GitHub(cfg) {
     get: n => gh(`${base}/issues/${n}`),
     create: p => gh(base + '/issues', {method: 'POST', body: {title: p.title, body: p.body, labels: p.labels, assignees: p.assignees}}),
     update: (n, p) => gh(`${base}/issues/${n}`, {method: 'PATCH', body: p}),
+    // GitHub only lets the repo owner erase an issue; for anyone else, close it and hide it from the board
+    async remove(n, id) {
+      try {
+        const r = await gh('/graphql', {method: 'POST', body: {query: 'mutation($id:ID!){deleteIssue(input:{issueId:$id}){clientMutationId}}', variables: {id}}});
+        if (r.errors) throw new Error(r.errors[0].message);
+        return 'deleted';
+      } catch (e) {
+        if (e.status === 401) throw e;
+        await gh(`${base}/issues/${n}/labels`, {method: 'POST', body: {labels: ['deleted']}});
+        await gh(`${base}/issues/${n}`, {method: 'PATCH', body: {state: 'closed', state_reason: 'not_planned'}});
+        return 'hidden';
+      }
+    },
     comments: n => gh(`${base}/issues/${n}/comments?per_page=100`),
     comment: (n, body) => gh(`${base}/issues/${n}/comments`, {method: 'POST', body: {body}}),
     async vote(n) {
@@ -329,6 +343,7 @@ function Demo() {
     async get(n) { return copy(find(n)); },
     async create(p) { const i = mk(p.title, p.labels, p.body, {assignees: p.assignees.map(login => ({login}))}); db.issues.push(i); persist(); return copy(i); },
     async update(n, p) { const i = find(n); Object.assign(i, {title: p.title, body: p.body, state: p.state, labels: L(...p.labels), assignees: p.assignees.map(login => ({login})), updated_at: now()}); persist(); return copy(i); },
+    async remove(n) { db.issues = db.issues.filter(i => i.number !== +n); persist(); return 'deleted'; },
     async comments(n) { return copy(db.comments[n] || []); },
     async comment(n, body) { const c = {id: Date.now(), body, user: {login: 'you'}, created_at: now()}; (db.comments[n] ||= []).push(c); find(n).comments++; persist(); return c; },
     async vote(n) { const i = find(n); db.voted[n] = !db.voted[n]; i.reactions['+1'] += db.voted[n] ? 1 : -1; persist(); },
@@ -481,7 +496,7 @@ function renderDrawer() {
   const sel = (f, opts, v) => `<select data-f="${f}">${opts.map(o => { const [val, name] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(name)}</option>`; }).join('')}</select>`;
   d.innerHTML = `
     <div class="dh"><span class="chip ${T ? '' : 'idea'}">${T ? 'Ticket' : 'Idea'}</span><span>#${it.number}</span><span>by ${esc(it.author)} · ${ago(it.created)}</span><span class="grow"></span>
-      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}<button class="ghost" data-a="close" title="Close (Esc)">✕</button></div>
+      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}<button class="ghost del" data-a="delete" title="Delete this ${T ? 'ticket' : 'idea'}">Delete</button><button class="ghost" data-a="close" title="Close (Esc)">✕</button></div>
     <input class="title" data-f="title" value="${esc(it.title)}">
     ${T ? `<div class="fields">
         <label>Status${sel('status', STATUSES, it.status)}</label>
@@ -594,6 +609,11 @@ const A = {
   vote: async el => { const n = +el.dataset.n; try { await B.vote(n); replace(norm(await B.get(n))); render(); } catch (e) { fail(e); } },
   promote: el => { const it = byNum(el.dataset.n); it.kind = 'ticket'; it.status = 'todo'; it.closed = false; save(it); S.view = 'board'; openItem(it.number); renderApp(); toast('Now a ticket. Add checks so an AI knows when it is done.'); },
   archive: () => { const it = cur(); it.closed = true; closeDrawer(); save(it); },
+  delete: async () => {
+    const it = cur(); if (!confirm(`Delete #${it.number} "${it.title}"? This cannot be undone.`)) return;
+    closeDrawer(); S.items = S.items.filter(i => i.number !== it.number); renderApp();
+    try { const how = await B.remove(it.number, it.id); toast(how === 'deleted' ? `#${it.number} deleted` : `#${it.number} removed from the board`); } catch (e) { fail(e); S.sig = ''; refresh(); }
+  },
   reopen: () => { const it = cur(); it.closed = false; save(it); },
   edit: el => { S.edit = el.dataset.f; renderDrawer(); const t = $('#edit'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); },
   'edit-cancel': () => { S.edit = null; renderDrawer(); },
