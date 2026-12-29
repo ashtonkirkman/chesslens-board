@@ -687,6 +687,12 @@ function setup(err) {
   $('#s-token').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
 async function boot() {
+  // one-time sign-in link: #repo=owner/name&token=... is saved here and wiped from the address bar and history
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('token') && h.get('repo')) {
+    localStorage.setItem('clb.cfg', JSON.stringify({repo: h.get('repo'), token: h.get('token')}));
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   const cfg = cfgLoad();
   if (!DEMO && !cfg?.token) return setup();
   $('#app').innerHTML = '<div class="center">Opening the board…</div>';
