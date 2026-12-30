@@ -53,9 +53,10 @@ header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bot
 .chip.chore{color:var(--mute)}
 .chip.high{color:var(--amber);border-color:#6b4d10}
 .chip.idea{color:var(--amber);border-color:#6b4d10}
+.chip.rework{color:var(--rose);border-color:#5b2535}
 
 /* board */
-.board{display:grid;grid-template-columns:repeat(5,minmax(250px,1fr));gap:14px;padding:18px 22px;overflow-x:auto;min-height:calc(100vh - 62px);align-items:start}
+.board{display:grid;grid-template-columns:repeat(4,minmax(250px,1fr));gap:14px;padding:18px 22px;overflow-x:auto;min-height:calc(100vh - 62px);align-items:start}
 .col{background:rgba(16,28,49,.7);border:1px solid var(--line);border-radius:var(--r);padding:10px;min-height:200px;transition:.12s}
 .col.over{border-color:var(--amber);background:rgba(245,176,65,.06)}
 .col h3{margin:2px 4px 10px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--mute);display:flex;justify-content:space-between}
@@ -65,7 +66,6 @@ header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bot
 .card.dragging{opacity:.4}
 .card.p-high{border-left-color:var(--amber)}
 .card.p-medium{border-left-color:var(--blue)}
-.card.done{opacity:.62}
 .card .t{font-weight:600;margin:3px 0 8px;overflow-wrap:anywhere}
 .card .num{color:var(--mute);font-size:12px}
 .card .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -75,6 +75,16 @@ header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bot
 .bar{height:4px;border-radius:9px;background:#0c172a;overflow:hidden;margin-top:8px}
 .bar i{display:block;height:100%;background:var(--teal)}
 .empty{color:#5d7299;font-size:13px;text-align:center;padding:18px 6px}
+.rev{display:flex;align-items:center;gap:7px;margin-top:9px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute);cursor:pointer}
+.rev:hover{color:var(--text)}
+.rev input{width:16px;height:16px;accent-color:var(--teal);flex:none;margin:0;padding:0;cursor:pointer}
+.rev.on{color:var(--teal)}
+.rev.big{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:14.5px;color:var(--text);background:#0c172a;flex-wrap:wrap}
+.rev.big.on{border-color:#17504c}
+.rev.big small{color:var(--mute);font-size:12.5px;flex-basis:100%;padding-left:23px}
+.hint{color:var(--mute);font-size:13.5px;margin:0}
+.donegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;align-items:start}
+.donegrid .card{margin:0}
 
 /* ideas */
 .ideas{max-width:1300px;margin:0 auto;padding:22px}
@@ -134,6 +144,8 @@ header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bot
 .cm .who{font-size:12.5px;color:var(--mute);margin-bottom:3px}
 .cm .who b{color:var(--text)}
 .cm .md{cursor:default}
+.cm.rv .md{border-color:#17504c}
+.cm.rv .who i{color:var(--teal);font-style:normal}
 
 /* modal / toast / setup */
 #modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:rgba(3,8,18,.7);padding:20px}
@@ -165,13 +177,18 @@ header.top{display:flex;align-items:center;gap:14px;padding:12px 22px;border-bot
 
 <script>
 'use strict';
-/* ChessLens Board: tickets + ideas stored as GitHub Issues. No server, no third-party scripts.
+/* ChessLens Board: tickets + ideas stored as GitHub Issues.
+   A ticket is only completed when a human ticks "Human reviewed" (closed issue + human-reviewed label). No server, no third-party scripts.
    The token is kept in this browser's localStorage and only ever sent to api.github.com. */
 
 const BRANCH = 'board-attachments';
 const STATUSES = [['backlog','Backlog'],['todo','To do'],['in-progress','In progress'],['review','In review'],['done','Done']];
+const COLS = STATUSES.filter(s => s[0] !== 'done'); // Done is not a column: only the "Human reviewed" tick completes a ticket
+const STATUS_NAME = Object.fromEntries(STATUSES);
+const REVIEW_TAG = '**Review feedback:**';
+const isReview = c => (c.body || '').startsWith(REVIEW_TAG);
 const PRIOS = ['high','medium','low'], TYPES = ['feature','bug','chore'];
-const LABELS = [['ticket','5b9dff'],['idea','f5b041'],
+const LABELS = [['ticket','5b9dff'],['idea','f5b041'],['human-reviewed','2dd4bf'],['rework','fb7185'],
   ['status:backlog','64748b'],['status:todo','5b9dff'],['status:in-progress','f5b041'],['status:review','2dd4bf'],
   ['priority:high','f5b041'],['priority:medium','5b9dff'],['priority:low','64748b'],
   ['type:feature','2dd4bf'],['type:bug','fb7185'],['type:chore','64748b']];
@@ -210,13 +227,15 @@ function buildBody(it) {
   if (it.atts.length) s += '\n\n## Attachments\n' + it.atts.map(a => `- ${isImg(a.name) ? '!' : ''}[${a.name}](${a.url})`).join('\n');
   return s.trim();
 }
-const managed = l => l === 'ticket' || l === 'idea' || /^(status|priority|type):/.test(l);
+const managed = l => l === 'ticket' || l === 'idea' || l === 'human-reviewed' || l === 'rework' || /^(status|priority|type):/.test(l);
 function norm(r) {
   const labels = (r.labels || []).map(l => typeof l === 'string' ? l : l.name);
   const find = p => { const l = labels.find(x => x.startsWith(p)); return l ? l.slice(p.length) : null; };
   const closed = r.state === 'closed', st = find('status:');
   return {number: r.number, id: r.node_id, title: r.title, kind: labels.includes('idea') ? 'idea' : 'ticket', closed,
-    status: closed ? 'done' : (STATUSES.some(s => s[0] === st && st !== 'done') ? st : 'backlog'),
+    // a closed issue (for example by a merged pull request) only counts as done once a human has ticked it off
+    status: closed ? (labels.includes('human-reviewed') ? 'done' : 'review') : (COLS.some(s => s[0] === st) ? st : 'backlog'),
+    rework: labels.includes('rework'),
     priority: PRIOS.includes(find('priority:')) ? find('priority:') : 'medium',
     type: TYPES.includes(find('type:')) ? find('type:') : 'feature',
     assignee: r.assignees?.[0]?.login || null, author: r.user?.login || '', votes: r.reactions?.['+1'] || 0,
@@ -225,8 +244,8 @@ function norm(r) {
 }
 function payload(it) {
   const labels = [...it.other, it.kind];
-  if (it.kind === 'ticket') { if (it.status !== 'done') labels.push('status:' + it.status); labels.push('priority:' + it.priority, 'type:' + it.type); }
-  const closed = it.kind === 'ticket' ? it.status === 'done' : it.closed;
+  if (it.kind === 'ticket') { labels.push(it.status === 'done' ? 'human-reviewed' : 'status:' + it.status); if (it.rework) labels.push('rework'); labels.push('priority:' + it.priority, 'type:' + it.type); }
+  const closed = it.kind === 'ticket' ? it.status === 'done' || (it.status === 'review' && it.closed) : it.closed;
   return {title: it.title, body: buildBody(it), labels, assignees: it.assignee ? [it.assignee] : [], state: closed ? 'closed' : 'open'};
 }
 
@@ -326,7 +345,7 @@ function Demo() {
       mk('Puzzle rush timer drifts when the tab is in the background', ['ticket','status:in-progress','priority:high','type:bug'], 'Switch tabs for 30 seconds during a rush and the timer is behind when you come back.\n\n## Acceptance criteria\n- [x] Reproduce it\n- [ ] Timer uses wall-clock time, not tick counting', {assignees: [{login: 'you'}]}),
       mk('Blunder heatmap on the game review board', ['ticket','status:backlog','priority:medium','type:feature'], 'Shade squares by how often I blunder a piece there.'),
       mk('Streak resets at UTC midnight instead of local midnight', ['ticket','status:review','priority:medium','type:bug'], 'Played at 6pm, streak showed as broken the same evening.', {assignees: [{login: 'brother'}]}),
-      mk('Hide bullet games from every stat', ['ticket','priority:low','type:chore'], 'Only rapid and blitz count.', {state: 'closed', assignees: [{login: 'brother'}]}),
+      mk('Hide bullet games from every stat', ['ticket','human-reviewed','priority:low','type:chore'], 'Only rapid and blitz count.', {state: 'closed', assignees: [{login: 'brother'}]}),
       mk('Rival mode: compare my stats against a friend', ['idea'], 'Pick another username and see side by side openings, accuracy and time trouble.', {reactions: {'+1': 2}, user: {login: 'brother'}}),
       mk('Endgame trainer built from endgames I actually lost', ['idea'], 'Pull positions where the engine says I was winning or equal with few pieces left, then make me play them out.', {reactions: {'+1': 1}}),
       mk('Weekly recap page', ['idea'], 'Games played, rating change, best move of the week.'));
@@ -398,22 +417,28 @@ function matches(it) {
 }
 function card(it) {
   const done = it.criteria.filter(c => c.done).length, tot = it.criteria.length;
-  return `<div class="card p-${it.priority} ${it.status === 'done' ? 'done' : ''}" draggable="true" data-a="open" data-n="${it.number}">
-    <div class="row"><span class="num">#${it.number}</span><span class="chip ${it.type}">${it.type}</span>${it.priority === 'high' ? '<span class="chip high">high</span>' : ''}<span class="grow"></span>${av(it.assignee)}</div>
+  const isDone = it.status === 'done', inReview = it.status === 'review';
+  return `<div class="card p-${it.priority}" draggable="${isDone ? 'false' : 'true'}" data-a="open" data-n="${it.number}">
+    <div class="row"><span class="num">#${it.number}</span><span class="chip ${it.type}">${it.type}</span>${it.priority === 'high' ? '<span class="chip high">high</span>' : ''}${it.rework ? '<span class="chip rework" title="Sent back after review">rework</span>' : ''}<span class="grow"></span>${av(it.assignee)}</div>
     <div class="t">${esc(it.title)}</div>
     <div class="row meta">${tot ? `<span>☑ ${done}/${tot}</span>` : ''}${it.atts.length ? `<span>📎 ${it.atts.length}</span>` : ''}${it.ncomments ? `<span>💬 ${it.ncomments}</span>` : ''}<span class="grow"></span>
-      ${!it.assignee && it.status !== 'done' ? `<button class="pick" data-a="pickup" data-n="${it.number}">Pick up</button>` : `<span>${ago(it.updated)}</span>`}</div>
+      ${!it.assignee && !isDone && !inReview ? `<button class="pick" data-a="pickup" data-n="${it.number}">Pick up</button>` : `<span>${ago(it.updated)}</span>`}</div>
     ${tot ? `<div class="bar"><i style="width:${Math.round(done / tot * 100)}%"></i></div>` : ''}
+    ${isDone || inReview ? `<label class="rev ${isDone ? 'on' : ''}" title="${isDone ? 'Untick to put it back in review' : 'Tick once you have checked the work. The ticket moves to Completed.'}"><input type="checkbox" data-rev="${it.number}" ${isDone ? 'checked' : ''}>Human reviewed</label>` : ''}
   </div>`;
 }
 function boardView() {
   const tickets = S.items.filter(i => i.kind === 'ticket' && matches(i));
   const pr = i => PRIOS.indexOf(i.priority);
-  return `<main class="board">${STATUSES.map(([key, name]) => {
-    let list = tickets.filter(i => i.status === key);
-    list = key === 'done' ? list.sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 30) : list.sort((a, b) => pr(a) - pr(b) || b.updated.localeCompare(a.updated));
-    return `<section class="col" data-col="${key}"><h3><b>${name}</b><span>${list.length}</span></h3>${list.map(card).join('') || `<div class="empty">${key === 'backlog' ? 'Nothing waiting' : 'Drop a ticket here'}</div>`}</section>`;
+  return `<main class="board">${COLS.map(([key, name]) => {
+    const list = tickets.filter(i => i.status === key).sort((a, b) => pr(a) - pr(b) || b.updated.localeCompare(a.updated));
+    return `<section class="col" data-col="${key}"><h3><b>${name}</b><span>${list.length}</span></h3>${list.map(card).join('') || `<div class="empty">${key === 'backlog' ? 'Nothing waiting' : key === 'review' ? 'Nothing to review' : 'Drop a ticket here'}</div>`}</section>`;
   }).join('')}</main>`;
+}
+function doneView() {
+  const list = S.items.filter(i => i.kind === 'ticket' && i.status === 'done' && matches(i)).sort((a, b) => b.updated.localeCompare(a.updated));
+  return `<main class="ideas"><p class="hint" style="margin-bottom:16px">Tickets a human has reviewed and ticked off. Open one to send it back for more work.</p>
+    <div class="donegrid">${list.map(card).join('') || '<div class="empty">Nothing completed yet. Tick "Human reviewed" on a ticket in review and it lands here.</div>'}</div></main>`;
 }
 function ideaCard(it) {
   return `<div class="idea ${it.closed ? 'closed' : ''}" data-a="open" data-n="${it.number}">
@@ -435,12 +460,13 @@ function ideasView() {
 }
 function renderApp() {
   const nT = S.items.filter(i => i.kind === 'ticket' && i.status !== 'done').length, nI = S.items.filter(i => i.kind === 'idea' && !i.closed).length;
+  const nD = S.items.filter(i => i.kind === 'ticket' && i.status === 'done').length;
   const keep = keepRead($('#app'));
   $('#app').innerHTML = `
     ${DEMO ? `<div class="banner">Demo mode. Everything here stays in this browser. <a href="${location.pathname}">Connect GitHub</a> to share a real board.</div>` : ''}
     <header class="top">
       <div class="brand">${logo}<span>ChessLens <small>Board</small></span></div>
-      <div class="tabs"><button data-a="view" data-v="board" class="${S.view === 'board' ? 'on' : ''}">Tickets<span class="n">${nT}</span></button><button data-a="view" data-v="ideas" class="${S.view === 'ideas' ? 'on' : ''}">Ideas<span class="n">${nI}</span></button></div>
+      <div class="tabs"><button data-a="view" data-v="board" class="${S.view === 'board' ? 'on' : ''}">Tickets<span class="n">${nT}</span></button><button data-a="view" data-v="ideas" class="${S.view === 'ideas' ? 'on' : ''}">Ideas<span class="n">${nI}</span></button><button data-a="view" data-v="done" class="${S.view === 'done' ? 'on' : ''}">Completed<span class="n">${nD}</span></button></div>
       <span class="grow"></span>
       <input class="search" id="q" data-keep="q" placeholder="Search" value="${esc(S.q)}">
       <button data-a="mine" class="${S.mine ? 'on' : ''}">Mine</button>
@@ -448,7 +474,7 @@ function renderApp() {
       <button class="ghost" data-a="refresh" title="Refresh">⟳</button>
       <button class="ghost" data-a="signout" title="Sign out ${esc(S.me.login)}">${av(S.me.login)}</button>
     </header>
-    ${S.view === 'board' ? boardView() : ideasView()}`;
+    ${S.view === 'ideas' ? ideasView() : S.view === 'done' ? doneView() : boardView()}`;
   keepWrite($('#app'), keep);
 }
 function keepRead(root) {
@@ -470,7 +496,10 @@ function brief(it) {
     '## What to do', it.desc || '(No description yet. Ask before guessing.)');
   if (it.criteria.length) L.push('', '## Acceptance criteria (every one must hold when you are done)', ...it.criteria.map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`));
   if (it.ai) L.push('', '## Notes for you', it.ai);
-  if (cs.length) L.push('', '## Discussion on the ticket', ...cs.map(c => `- @${c.user?.login}: ${c.body.replace(/\s*\n\s*/g, ' ')}`));
+  const flat = c => c.body.replace(/\s*\n\s*/g, ' '), rv = cs.filter(isReview), talk = cs.filter(c => !isReview(c));
+  if (it.rework) L.push('', '## This is a rework', `This ticket was built once, checked by a human reviewer, and sent back. Before changing anything, find the earlier work: \`gh pr list --repo ${B.repo} --state all --search "${it.number}"\` and any branch named for ticket ${it.number}. If that pull request is still open, keep working on its branch. If it was merged, start a fresh branch from main. Then fix what the review feedback asks for.`);
+  if (rv.length) L.push('', '## Review feedback from the human reviewer (address every point; the newest is last)', ...rv.map(c => `- @${c.user?.login}: ${flat(c).slice(REVIEW_TAG.length).trim()}`));
+  if (talk.length) L.push('', '## Discussion on the ticket', ...talk.map(c => `- @${c.user?.login}: ${flat(c)}`));
   if (it.atts.length) {
     L.push('', '## Attachments', `Screenshots and files for this ticket are on the \`${BRANCH}\` branch of the repo. Look at them before you start:`, '', '    git fetch origin ' + BRANCH);
     for (const a of it.atts) { const p = B.attPath(a.url); L.push(p ? `    git show origin/${BRANCH}:${p} > ${a.name}` : `    (${a.name} is only available in the board)`); }
@@ -481,7 +510,8 @@ function brief(it) {
     '2. Read the code you are about to change first, and keep the change scoped to this ticket.',
     '3. Check your work against each acceptance criterion by running the app or its tests.',
     `4. Commit, push, and open a pull request whose description includes "Closes #${it.number}".`,
-    '5. If the ticket is ambiguous or you get blocked, stop and ask instead of guessing.');
+    `5. Hand it over for review: \`gh issue edit ${it.number} --repo ${B.repo} --add-label status:review --remove-label status:todo,status:in-progress,status:backlog\`. Never add the \`human-reviewed\` label yourself. Only the human reviewer marks a ticket completed.`,
+    '6. If the ticket is ambiguous or you get blocked, stop and ask instead of guessing.');
   return L.join('\n');
 }
 function editable(it, field, label, ph) {
@@ -493,17 +523,22 @@ function renderDrawer() {
   $('#scrim').hidden = d.hidden = !it;
   if (!it) { d.innerHTML = ''; return; }
   const keep = keepRead(d), T = it.kind === 'ticket', cs = S.comments[it.number];
+  const isDone = it.status === 'done', inReview = it.status === 'review';
   const sel = (f, opts, v) => `<select data-f="${f}">${opts.map(o => { const [val, name] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${val === v ? 'selected' : ''}>${esc(name)}</option>`; }).join('')}</select>`;
   d.innerHTML = `
     <div class="dh"><span class="chip ${T ? '' : 'idea'}">${T ? 'Ticket' : 'Idea'}</span><span>#${it.number}</span><span>by ${esc(it.author)} · ${ago(it.created)}</span><span class="grow"></span>
       ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">GitHub ↗</a>` : ''}<button class="ghost del" data-a="delete" title="Delete this ${T ? 'ticket' : 'idea'}">Delete</button><button class="ghost" data-a="close" title="Close (Esc)">✕</button></div>
     <input class="title" data-f="title" value="${esc(it.title)}">
     ${T ? `<div class="fields">
-        <label>Status${sel('status', STATUSES, it.status)}</label>
+        <label>Status${sel('status', isDone ? STATUSES : COLS, it.status)}</label>
         <label>Priority${sel('priority', PRIOS, it.priority)}</label>
         <label>Type${sel('type', TYPES, it.type)}</label>
         <label>Owner${sel('assignee', [['', 'Nobody'], ...S.people.map(p => p.login)], it.assignee || '')}</label></div>
-      <div class="acts">${it.assignee !== S.me.login && it.status !== 'done' ? '<button data-a="pickup" data-n="' + it.number + '">✋ Pick up</button>' : ''}<button class="primary" data-a="copy-brief">Copy AI brief</button></div>`
+      <div class="acts">${it.assignee !== S.me.login && it.status !== 'done' ? '<button data-a="pickup" data-n="' + it.number + '">✋ Pick up</button>' : ''}<button class="primary" data-a="copy-brief">Copy AI brief</button></div>
+      <div class="sec"><h4>Review</h4>
+        <label class="rev big ${isDone ? 'on' : ''}"><input type="checkbox" data-rev="${it.number}" ${isDone ? 'checked' : ''}>Human reviewed<small>${isDone ? 'Completed. Untick to put it back in review.' : 'Tick once you have checked the work. The ticket moves to Completed.'}</small></label>
+        <textarea data-keep="review" id="review" placeholder="Review comment: what still needs to change? It goes into the AI brief. Ctrl+Enter to add." style="min-height:70px"></textarea>
+        <div class="editrow"><button data-a="review-comment">Add review comment</button>${isDone || inReview ? '<button data-a="send-back" title="Adds the comment above, if any, and moves the ticket to To do for a rework">↩ Send back to To do</button>' : ''}</div></div>`
     : `<div class="acts"><button data-a="vote" data-n="${it.number}">👍 ${it.votes}</button>
         ${it.closed ? `<button data-a="reopen">Bring back</button>` : `<button class="primary" data-a="promote" data-n="${it.number}">Turn into a ticket</button><button data-a="archive">Archive</button>`}</div>`}
     <div class="sec"><h4>${T ? 'Description' : 'The idea'}</h4>${editable(it, 'desc', '', T ? 'What needs to happen, and why? Click to write.' : 'Flesh it out. Click to write.')}</div>
@@ -516,7 +551,7 @@ function renderDrawer() {
       <div class="dropzone">${S.busy ? 'Uploading…' : 'Paste a screenshot (Ctrl+V), drop files here, or <label>browse<input type="file" id="file" multiple hidden></label>'}</div></div>
     ${T ? `<div class="sec"><h4>AI brief<span class="grow"></span><button data-a="copy-brief">Copy</button></h4><pre class="brief">${esc(brief(it))}</pre></div>` : ''}
     <div class="sec"><h4>Discussion</h4>
-      ${cs ? cs.map(c => `<div class="cm">${av(c.user?.login)}<div class="b"><div class="who"><b>${esc(c.user?.login)}</b> · ${ago(c.created_at)}</div><div class="md">${md(c.body)}</div></div></div>`).join('') : '<div class="empty">Loading…</div>'}
+      ${cs ? cs.map(c => `<div class="cm ${isReview(c) ? 'rv' : ''}">${av(c.user?.login)}<div class="b"><div class="who"><b>${esc(c.user?.login)}</b> · ${ago(c.created_at)}${isReview(c) ? ' · <i>review</i>' : ''}</div><div class="md">${md(c.body)}</div></div></div>`).join('') : '<div class="empty">Loading…</div>'}
       <div class="cm">${av(S.me.login)}<div class="b"><textarea data-keep="comment" id="comment" placeholder="Add a comment. Ctrl+Enter to send." style="min-height:60px"></textarea><div class="editrow"><button data-a="comment">Comment</button></div></div></div></div>`;
   keepWrite(d, keep);
   d.querySelectorAll('img[data-att]').forEach(async img => { try { const u = await B.src(it.atts[+img.dataset.att]); if (u) img.src = u; } catch {} });
@@ -529,7 +564,7 @@ async function save(it) {
   try { replace(norm(await B.update(it.number, payload(it)))); render(); } catch (e) { fail(e); refresh(); }
 }
 async function createItem(it) {
-  const full = {other: [], desc: '', criteria: [], ai: '', atts: [], status: 'todo', priority: 'medium', type: 'feature', assignee: null, closed: false, ...it};
+  const full = {other: [], desc: '', criteria: [], ai: '', atts: [], rework: false, status: 'todo', priority: 'medium', type: 'feature', assignee: null, closed: false, ...it};
   const made = norm(await B.create(payload(full))); replace(made); return made;
 }
 async function loadComments(n) { try { S.comments[n] = await B.comments(n); if (S.open === n) renderDrawer(); } catch (e) { fail(e); } }
@@ -552,9 +587,36 @@ function pickup(it) {
 }
 function move(it, status) {
   if (it.status === status) return;
-  it.status = status; it.closed = status === 'done';
+  const wasBuilt = it.status === 'review' || it.status === 'done';
+  if (status === 'done') it.rework = false;
+  else if (wasBuilt && status !== 'review') it.rework = true; // back on the board after a review: the next pass is a rework
+  // a ticket a merged pull request closed stays closed while it waits in review
+  it.closed = status === 'done' || (status === 'review' && it.closed);
+  it.status = status;
   if (status === 'in-progress' && !it.assignee) it.assignee = S.me.login;
   save(it);
+}
+function setReviewed(it, yes) {
+  if (yes) { move(it, 'done'); toast(`#${it.number} reviewed and completed`); }
+  else { move(it, 'review'); toast(`#${it.number} is back in review`); }
+}
+async function reviewComment(it, text) {
+  const c = await B.comment(it.number, REVIEW_TAG + ' ' + text);
+  (S.comments[it.number] ||= []).push(c); it.ncomments++;
+}
+async function sendBack(it, status, note) {
+  if (note) await reviewComment(it, note);
+  it.assignee = null; // up for grabs again
+  move(it, status);
+  toast(`#${it.number} sent back to ${STATUS_NAME[status]}. Copy its AI brief to hand it to an AI again.`);
+}
+function sendBackModal(it, status) {
+  const m = $('#modal'); m.hidden = false;
+  m.innerHTML = `<div class="box"><h2>Send #${it.number} back to ${esc(STATUS_NAME[status])}</h2>
+    <p class="hint">${esc(it.title)}</p>
+    <textarea id="sb-note" placeholder="What still needs to change? Leave empty if your review comments already say it."></textarea>
+    <div class="editrow"><button data-a="modal-close">Cancel</button><button class="primary" data-a="sb-go" data-n="${it.number}" data-s="${status}">Send back</button></div></div>`;
+  $('#sb-note').focus();
 }
 async function attach(files) {
   const it = cur(); if (!it || !files.length) return;
@@ -625,6 +687,20 @@ const A = {
     if (isImg(a.name)) { const m = $('#modal'); m.hidden = false; m.innerHTML = `<img class="big" data-a="modal-close" src="${esc(u)}" alt="">`; }
     else { const l = document.createElement('a'); l.href = u; l.download = a.name; l.click(); }
   },
+  'review-comment': async () => {
+    const el = $('#review'), body = el.value.trim(), it = cur(); if (!body) return el.focus();
+    el.value = '';
+    try { await reviewComment(it, body); render(); toast('Review comment added'); } catch (e) { el.value = body; fail(e); }
+  },
+  'send-back': async () => {
+    const el = $('#review'), body = el.value.trim(), it = cur();
+    el.value = '';
+    try { await sendBack(it, 'todo', body); } catch (e) { el.value = body; fail(e); }
+  },
+  'sb-go': async el => {
+    const it = byNum(el.dataset.n), note = $('#sb-note').value.trim();
+    try { await sendBack(it, el.dataset.s, note); closeModal(); } catch (e) { fail(e); }
+  },
   'copy-brief': async () => { await copy(brief(cur())); toast('AI brief copied. Paste it to your AI.'); },
   comment: async () => {
     const el = $('#comment'), body = el.value.trim(), it = cur(); if (!body) return el.focus();
@@ -643,6 +719,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target, it = cur();
   if (t.id === 'file') { attach([...t.files]); return; }
+  if (t.dataset.rev) return setReviewed(byNum(t.dataset.rev), t.checked);
   if (!it || !t.closest('#drawer')) return;
   if (t.dataset.crit !== undefined) { it.criteria[+t.dataset.crit].done = t.checked; return save(it); }
   const f = t.dataset.f; if (!f) return;
@@ -660,6 +737,8 @@ document.addEventListener('keydown', e => {
   else if (t.id === 'crit') { const v = t.value.trim(), it = cur(); if (v && it) { t.value = ''; it.criteria.push({done: false, text: v}); save(it); } }
   else if (t.dataset.f === 'title') t.blur();
   else if ((e.ctrlKey || e.metaKey) && t.id === 'comment') A.comment();
+  else if ((e.ctrlKey || e.metaKey) && t.id === 'review') A['review-comment']();
+  else if ((e.ctrlKey || e.metaKey) && t.id === 'sb-note') $('[data-a="sb-go"]').click();
   else if ((e.ctrlKey || e.metaKey) && t.id === 'edit') $('[data-a="edit-save"]').click();
 });
 document.addEventListener('paste', e => {
@@ -677,7 +756,11 @@ document.addEventListener('dragover', e => {
 });
 document.addEventListener('drop', e => {
   const col = e.target.closest?.('.col'), dr = e.target.closest?.('#drawer');
-  if (dragN && col) { e.preventDefault(); const it = byNum(dragN); dragN = null; col.classList.remove('over'); move(it, col.dataset.col); }
+  if (dragN && col) {
+    e.preventDefault(); const it = byNum(dragN), to = col.dataset.col; dragN = null; col.classList.remove('over');
+    // dragging out of review is a rework: ask what needs to change first
+    if (it.status === 'review' && to !== 'review') sendBackModal(it, to); else move(it, to);
+  }
   else if (dr && e.dataTransfer.files.length) { e.preventDefault(); dr.classList.remove('drop'); attach([...e.dataTransfer.files]); }
 });
 
